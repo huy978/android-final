@@ -87,6 +87,22 @@ async function main(){
   assert.equal(payment.searchParams.get('vnp_ReturnUrl'),origin+'/vnpay/return');
   const ai=await once('gemini',()=>call('askAssistant',{requestId:id('assistant'),question:'Hướng dẫn xem toàn bộ lịch sử giao dịch trong ứng dụng.',consent:true},sender.idToken));
   assert.equal(ai.provider,'GEMINI');
+  // Read back private bytes and use the persisted factor after a hosting restart/move.
+  const ownerImage=await call('kycImage',{userId:sender.localId,revision:id('photo')},sender.idToken);
+  assert.equal(ownerImage.imageBase64,state.results.submitPhoto.imageBase64);
+  assert.equal((await call('otpSecurity',{},sender.idToken)).enabled,true);
+  const restartIntent={...high,requestId:id('restart-face'),description:'Kiểm thử mô hình trên hosting mới sau khởi động lại'};
+  const restartFace=await once('restartBeginFace',()=>call('beginStepup',restartIntent,sender.idToken));
+  const restartedMatch=await once('restartMatchingFace',()=>call('verifyFaceStepup',{id:restartFace.id,requestId:id('restart-match'),consent:true,
+    imageBase64:fs.readFileSync(path.join(photoDir,'same-transformed.jpg')).toString('base64')},sender.idToken));
+  assert.equal(restartedMatch.faceCompared,true);assert.equal(restartedMatch.status,'APPROVED');
+  await once('restartCloseFace',()=>call('closeStepup',{id:restartFace.id},sender.idToken));
+  const restartWithdrawal=await once('restartBeginWithdrawal',()=>call('beginPayment',{requestId:id('restart-withdrawal'),type:'WITHDRAW',
+    sourceId:source.id,amount:1000,target:'',description:'Kiểm thử khóa TOTP bền vững sau restart'},sender.idToken));
+  if(!state.restartWithdrawalCode){state.restartWithdrawalCode=await code();save();}
+  const withdrawalReceipt=await once('restartConfirmWithdrawal',()=>call('confirmPayment',{
+    challengeId:restartWithdrawal.id,code:state.restartWithdrawalCode},sender.idToken));
+  assert.deepEqual(await call('confirmPayment',{challengeId:restartWithdrawal.id,code:state.restartWithdrawalCode},sender.idToken),withdrawalReceipt);
   const accounts=await call('accounts',{},sender.idToken),history=await call('history',{accountId:source.id},sender.idToken);
   assert.equal(history.entries.filter(x=>x.id===deposit.id).length,1);
   assert.equal(history.entries.filter(x=>x.id===transfer.id).length,1);
@@ -94,7 +110,8 @@ async function main(){
   const proofResult={origin,realFirebaseAuth:true,realPublicHttps:true,emulatorUsed:false,privateUserImagesUsed:false,
     roleAndOwnershipGuards:true,kycFirestorePhoto:true,totpPasswordReauthentication:true,totpActivation:true,
     actualLinuxFaceMismatchAndMatch:true,highValueFaceAndTotpDeposit:true,internalTransferExactlyOnce:true,
-    interbankHistory:true,vnpayCheckout:true,vnpayPaymentOrProviderIpnTested:false,gemini:true};
+    interbankHistory:true,vnpayCheckout:true,vnpayPaymentOrProviderIpnTested:false,gemini:true,
+    privatePhotoReadback:true,freshFaceMatchOnCurrentHost:true,persistedTotpDecryptAndUse:true,restartWithdrawalExactlyOnce:true};
   fs.writeFileSync(path.join(root,'build/verification/online-flows.json'),JSON.stringify(proofResult,null,2));console.log(JSON.stringify(proofResult));
 }
 main().catch(e=>{console.error(String(e.message).replace(/(?:AIza|AQ\.|ya29\.|eyJ)[A-Za-z0-9_.-]{20,}/g,'[private value hidden]'));process.exitCode=1;});

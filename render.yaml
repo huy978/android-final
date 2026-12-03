@@ -4,6 +4,7 @@ services:
     name: digitalbank-sandbox
     runtime: docker
     plan: free
+    region: oregon
     rootDir: backend
     dockerfilePath: hosted/Dockerfile
     dockerContext: .
