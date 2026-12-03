@@ -80,11 +80,14 @@ function createClient({ config = readConfig(), fetchImpl = globalThis.fetch } = 
         if (response.ok) { const result = validateReply(await jsonBody(response), role); activeKey = index; return result; }
         // Never rotate on quota, overload, network errors or ambiguous completion.
         if (response.status === 429) fail('resource-exhausted', 'Gemini đã đạt hạn mức. Vui lòng thử lại sau; hệ thống không đổi khóa để vượt hạn mức.');
-        let rejectedKey = response.status === 401;
+        let rejectedKey = response.status === 401, problem;
         if (response.status === 400 || response.status === 403) {
-          const problem = await jsonBody(response);
+          problem = await jsonBody(response);
           rejectedKey = problem?.error?.details?.some(d => ['API_KEY_INVALID', 'API_KEY_EXPIRED', 'API_KEY_REVOKED', 'API_KEY_SERVICE_BLOCKED'].includes(d.reason));
         } else if (response.body) await response.body.cancel();
+        if (process.env.BANK_HOSTED_SANDBOX === 'true') console.warn(JSON.stringify({event:'GEMINI_PROVIDER_ERROR',
+          httpStatus:response.status,keySlot:index,reasons:(problem?.error?.details||[]).map(d=>d.reason).filter(r=>typeof r==='string'&&/^[A-Z0-9_]{1,80}$/.test(r)),
+          category:/location|country|region/i.test(problem?.error?.message||'')?'REGION_RESTRICTION':response.status===404?'MODEL_UNAVAILABLE':'OTHER'}));
         if (rejectedKey) continue;
         fail('unavailable', 'Gemini chưa sẵn sàng hoặc project chưa có quyền dùng mô hình. Không tự gửi lại yêu cầu.');
       }
