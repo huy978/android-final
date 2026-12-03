@@ -5,7 +5,7 @@ async function check() {
   const env=Object.fromEntries(fs.readFileSync(path.join(dir,'render.env'),'utf8').trim().split(/\r?\n/).map(line=>{
     const n=line.indexOf('=');return [line.slice(0,n),line.slice(n+1)];}));
   const origin=env.BANK_PUBLIC_ORIGIN;
-  if(origin!=='https://digitalbank-huy978.onrender.com')throw Error('Unexpected service');
+  if(!['https://digitalbank-huy978.onrender.com','https://digitalbank-huy978-us.onrender.com'].includes(origin))throw Error('Unexpected service');
   const account=JSON.parse(fs.readFileSync(path.join(dir,'online-admin.json'),'utf8'));
   const login=await fetch('https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key='+env.BANK_FIREBASE_WEB_API_KEY,{
     method:'POST',redirect:'error',signal:AbortSignal.timeout(20000),headers:{'Content-Type':'application/json'},

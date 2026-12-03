@@ -6,7 +6,7 @@ const core=require('../functions/totp-core.cjs');
 const root=path.resolve(__dirname,'../..'),dir=path.join(root,'backend/.hosted-private');
 const env=Object.fromEntries(fs.readFileSync(path.join(dir,'render.env'),'utf8').trim().split(/\r?\n/).map(l=>{const n=l.indexOf('=');return[l.slice(0,n),l.slice(n+1)];}));
 const origin=env.BANK_PUBLIC_ORIGIN;
-assert.equal(origin,'https://digitalbank-huy978.onrender.com');
+assert.ok(['https://digitalbank-huy978.onrender.com','https://digitalbank-huy978-us.onrender.com'].includes(origin));
 const stateFile=path.join(dir,'online-validation.json');
 const state=fs.existsSync(stateFile)?JSON.parse(fs.readFileSync(stateFile,'utf8')):{requests:{},results:{},lastCounter:-1};
 function save(){fs.writeFileSync(stateFile,JSON.stringify(state,null,2),{mode:0o600});}
@@ -73,6 +73,13 @@ async function main(){
   await once('confirmInterbank',()=>call('confirmInterbank',{challengeId:interbank.id,code:state.interbankCode},sender.idToken));
   const interbankHistory=await call('interbankStatus',{},sender.idToken);
   state.results.interbankHistory=interbankHistory;save();console.log('Passed interbankHistory');
+  for(const previous of state.previousVnpayCheckouts||[]) {
+    if(previous.beginVnpay?.id&&!previous.dismissed) {
+      // Old checkout is not marked paid/cancelled: retain it for reconciliation.
+      await call('closeGateway',{id:previous.beginVnpay.id,dismiss:true},sender.idToken);
+      previous.dismissed=true;save();
+    }
+  }
   const gateway=await once('beginVnpay',()=>call('beginGateway',{requestId:id('vnpay'),sourceId:source.id,amount:100000,returnTarget:'online'},sender.idToken));
   if(!state.gatewayCode){state.gatewayCode=await code();save();}
   const checkout=await once('authorizeVnpay',()=>call('authorizeGateway',{id:gateway.id,code:state.gatewayCode},sender.idToken));
