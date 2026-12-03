@@ -1,0 +1,26 @@
+# Render Blueprint. Secrets are entered in Render, never committed in this file.
+services:
+  - type: web
+    name: digitalbank-sandbox
+    runtime: docker
+    plan: free
+    rootDir: backend
+    dockerfilePath: hosted/Dockerfile
+    dockerContext: .
+    healthCheckPath: /healthz
+    autoDeployTrigger: 'off'
+    envVars:
+      - key: BANK_HOSTED_SANDBOX
+        value: "true"
+      - key: BANK_PROJECT_ID
+        value: digitalbank-6bf3a
+      - key: BANK_PUBLIC_ORIGIN
+        sync: false
+      - key: BANK_FIREBASE_WEB_API_KEY
+        sync: false
+      - key: BANK_OTP_HMAC_KEY
+        sync: false
+      - key: BANK_TOTP_ENCRYPTION_KEY
+        sync: false
+      - key: BANK_FIREBASE_ADMIN_FILE
+        value: /etc/secrets/firebase-admin.json

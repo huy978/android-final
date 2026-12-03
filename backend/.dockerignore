@@ -1,0 +1,12 @@
+**
+!functions/
+!functions/*.cjs
+!functions/package.json
+!functions/package-lock.json
+!hosted/
+!hosted/*.cjs
+!hosted/Dockerfile
+!face-runtime/
+!face-runtime/*.py
+!face-runtime/models.json
+!face-runtime/requirements.txt

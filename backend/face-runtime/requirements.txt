@@ -1,0 +1,3 @@
+# Isolated local CPU runtime. No cloud account, API token or paid service.
+numpy==2.4.6
+opencv-python-headless==4.13.0.92

@@ -1,0 +1,10 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Banking records are served by authenticated functions with ownership checks.
+    // No mobile/web client can edit balances, roles, KYC, receipts, or OTP mailboxes.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
