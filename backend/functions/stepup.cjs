@@ -5,7 +5,7 @@ const input=require('./transaction-input.cjs');
 const ID=/^su[a-f0-9]{48}$/;
 const TERMINAL=new Set(['CANCELLED','EXPIRED','CONSUMED','DECLINED','FAILED']);
 const OPEN=new Set(['Not Started','In Progress','Awaiting User','Resubmitted','In Review']);
-const HIGH=20000000,TTL=20*60000;
+const HIGH=10000000,TTL=20*60000;
 
 /** Transaction-bound Sandbox step-up. It never asserts that a real face/identity was verified. */
 module.exports=function({db,wrap,error,actor,demoOnly,readUser,validCustomer,validateAccount,
@@ -59,7 +59,7 @@ module.exports=function({db,wrap,error,actor,demoOnly,readUser,validCustomer,val
     if(data?.consent!==true)error('invalid-argument','Cần đồng ý thực hiện phiên xác minh thử với dữ liệu mẫu.');
     if(typeof data?.requestId!=='string'||!input.UUID.test(data.requestId))error('invalid-argument','Mã yêu cầu không hợp lệ.');
     const b=input.canonical(data.type==='TRANSFER'?input.transferInput(data,helpers,true):input.paymentInput(data,helpers,true));
-    if(b.amount<HIGH)error('invalid-argument','Xác minh bổ sung dành cho giao dịch từ 20 triệu VND.');
+    if(b.amount<HIGH)error('invalid-argument','Xác minh bổ sung dành cho giao dịch từ 10 triệu VND.');
     const id='su'+fingerprint([uid,data.requestId.toLowerCase()]).slice(0,48),payload=fingerprint(b),ref=refFor(uid,id),metaRef=stateRef(uid),token=crypto.randomUUID();
     const reserved=await db.runTransaction(async tx=>{
       const [user,source,factor,previous,meta]=await Promise.all([tx.get(db.doc('users/'+uid)),tx.get(db.doc('accounts/'+b.sourceId)),
@@ -140,6 +140,9 @@ module.exports=function({db,wrap,error,actor,demoOnly,readUser,validCustomer,val
         state.imageRevision!==user.imageRevision||state.factorRevision!==factor.revision)
       error('failed-precondition','Xác minh không khớp giao dịch, hồ sơ hoặc ứng dụng xác thực hiện tại.');
     if(meta.data()?.activeId!==id)error('failed-precondition','Yêu cầu đã được thay thế.');
+    if(state.verificationMethod==='LOCAL_FACE'&&
+       (!faceClient.policyVersion||state.facePolicyVersion!==faceClient.policyVersion))
+      error('failed-precondition','Yêu cầu dùng tiêu chuẩn đối chiếu cũ. Hủy yêu cầu và chụp lại khuôn mặt cho giao dịch mới.');
     if(reserve&&['RESERVED','CONSUMED'].includes(state.status)&&state.challengeId) {
       const previous=await tx.get(db.doc('challenges/'+state.challengeId));
       if(previous.data()?.ownerId===uid&&previous.data().stepUpId===id&&['PENDING','COMPLETED'].includes(previous.data().status)&&
@@ -230,13 +233,16 @@ module.exports=function({db,wrap,error,actor,demoOnly,readUser,validCustomer,val
          user.data()?.imageRevision!==s.imageRevision||user.data()?.imageDigest!==s.referenceDigest||factor.data()?.revision!==s.factorRevision||
          user.data()?.active!==true||user.data()?.role!=='CUSTOMER'||user.data()?.kycStatus!=='REVIEWED_DEMO'||factor.data()?.enabled!==true)
         error('aborted','Yêu cầu hoặc hồ sơ đã thay đổi trong lúc đối chiếu. Không cấp xác minh.');
+      if(!faceClient.policyVersion||compared.policyVersion!==faceClient.policyVersion)
+        error('failed-precondition','Kết quả đối chiếu không đúng tiêu chuẩn hiện tại. Chưa cấp xác minh.');
       const matched=compared.status==='MATCHED';
       const updated={...s,faceInFlightUntil:0,faceStatus:compared.status,faceCompared:matched,
+        facePolicyVersion:compared.policyVersion,
         ...(matched?{status:'APPROVED',providerStatus:'Approved',faceVerifiedAt:now()}:
           s.faceAttempts>=3?{status:'DECLINED',providerStatus:'Declined'}:{})};
       tx.update(ref,updated);tx.set(attemptRef,{status:'COMPLETED',finishedAt:now(),result:compared.status},{merge:true});
       tx.create(db.doc('auditLogs/face_'+fingerprint([uid,id,requestId])),{action:'COMPARE_FACE',actorId:uid,stepUpId:id,
-        matched,engine:'OPENCV_SFACE',livenessVerified:false,createdAt:now()});
+        matched,engine:'OPENCV_SFACE',decisionPolicyVersion:compared.policyVersion,livenessVerified:false,createdAt:now()});
       return view(updated,clientFactory());
     });
   });

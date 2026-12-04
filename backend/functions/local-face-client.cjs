@@ -6,16 +6,18 @@ const PYTHON=path.join(ROOT,'.runtime/face-python',process.platform==='win32'?'S
 const WORKER=path.join(ROOT,'face-runtime/verify.py');
 const RESULTS=new Set(['MATCHED','NOT_MATCHED','REFERENCE_NO_FACE','REFERENCE_MULTIPLE_FACES','REFERENCE_LOW_QUALITY',
   'CAPTURE_NO_FACE','CAPTURE_MULTIPLE_FACES','CAPTURE_LOW_QUALITY']);
+const {cosineThreshold:THRESHOLD,decisionPolicyVersion:POLICY}=require('../face-runtime/models.json');
+const policyValid=typeof POLICY==='string'&&POLICY.length>0&&Number.isFinite(THRESHOLD)&&THRESHOLD>=.5&&THRESHOLD<=1;
 let running=false;
 function createClient({spawnImpl=spawn,python=PYTHON,worker=WORKER,checkFiles=true}={}){
   let configured=false;
   try{
-    configured=!checkFiles||fs.existsSync(python)&&fs.existsSync(worker)&&JSON.parse(fs.readFileSync(path.join(ROOT,'face-runtime/models.json'),'utf8')).models.every(m=>{
+    configured=policyValid&&(!checkFiles||fs.existsSync(python)&&fs.existsSync(worker)&&JSON.parse(fs.readFileSync(path.join(ROOT,'face-runtime/models.json'),'utf8')).models.every(m=>{
       const p=path.join(ROOT,'.runtime/face-models',m.file);
       return fs.statSync(p).size===m.bytes&&crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex')===m.sha256;
-    });
+    }));
   }catch(_){}
-  return {configured,async verify(reference,capture){
+  return {configured,policyVersion:POLICY,async verify(reference,capture){
     if(!configured)throw Error('Local face models are not ready');
     if(running)throw Error('Local face engine is busy');
     if(!Buffer.isBuffer(reference)||!Buffer.isBuffer(capture)||!reference.length||!capture.length||reference.length>122880||capture.length>122880)
@@ -37,12 +39,18 @@ function createClient({spawnImpl=spawn,python=PYTHON,worker=WORKER,checkFiles=tr
         child.on('close',code=>{
           let value;try{value=JSON.parse(output);}catch(_){}
           if(code!==0||!RESULTS.has(value?.status)||value.engine!=='OPENCV_SFACE'||value.realComparison!==true||
-             value.identityVerified!==false||value.livenessVerified!==false){finish(Error('Local face engine failed'));return;}
-          finish(null,{status:value.status});
+             value.identityVerified!==false||value.livenessVerified!==false||value.decisionPolicyVersion!==POLICY){
+            finish(Error('Local face engine failed'));return;}
+          if(['MATCHED','NOT_MATCHED'].includes(value.status)&&
+             (!Number.isFinite(value.cosineScore)||value.cosineScore < -1||value.cosineScore > 1||
+              value.cosineThreshold!==THRESHOLD||(value.status==='MATCHED')!==(value.cosineScore>=THRESHOLD))){
+            finish(Error('Inconsistent face decision'));return;
+          }
+          finish(null,{status:value.status,policyVersion:POLICY});
         });
         child.stdin.end(JSON.stringify({reference:reference.toString('base64'),capture:capture.toString('base64')}));
       }catch(_){child?.kill();finish(Error('Local face process unavailable'));}
     });}finally{running=false;}
   }};
 }
-module.exports={createClient};
+module.exports={createClient,POLICY_VERSION:POLICY};

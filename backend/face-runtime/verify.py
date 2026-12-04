@@ -4,10 +4,15 @@ import base64,hashlib,json,math,sys
 BASE=Path(__file__).resolve().parent
 MODEL_DIR=BASE.parent/'.runtime/face-models'
 MAX_JPEG=120*1024
+POLICY=json.loads((BASE/'models.json').read_text(encoding='utf-8'))
+POLICY_VERSION=POLICY['decisionPolicyVersion']
+THRESHOLD=POLICY['cosineThreshold']
+if not isinstance(POLICY_VERSION,str) or not POLICY_VERSION or not isinstance(THRESHOLD,(int,float)) or not .5<=THRESHOLD<=1:
+    raise ValueError('Invalid face decision policy')
 
 def result(status):
     return {'status':status,'engine':'OPENCV_SFACE','realComparison':True,
-        'identityVerified':False,'livenessVerified':False}
+        'identityVerified':False,'livenessVerified':False,'decisionPolicyVersion':POLICY_VERSION}
 
 def load():
     import cv2
@@ -20,7 +25,7 @@ def load():
             raise ValueError('Model integrity check failed')
     detector=cv2.FaceDetectorYN.create(str(MODEL_DIR/manifest['models'][0]['file']),'',(640,640),0.9,0.3,5000)
     recognizer=cv2.FaceRecognizerSF.create(str(MODEL_DIR/manifest['models'][1]['file']),'')
-    return cv2,np,detector,recognizer,manifest['cosineThreshold']
+    return cv2,np,detector,recognizer,THRESHOLD
 
 def jpeg_size(raw):
     if len(raw)<4 or raw[:3]!=b'\xff\xd8\xff':raise ValueError()
@@ -86,7 +91,11 @@ def main():
     if error:print(json.dumps(result(error)));return
     score=float(recognizer.match(af,bf,cv2.FaceRecognizerSF_FR_COSINE))
     if not math.isfinite(score):raise ValueError()
-    print(json.dumps(result('MATCHED' if score>=threshold else 'NOT_MATCHED')))
+    decision=result('MATCHED' if score>=threshold else 'NOT_MATCHED')
+    # Private worker output only. The Node adapter strips numeric diagnostics
+    # before returning a result to the banking endpoints or Android client.
+    decision.update(cosineScore=score,cosineThreshold=threshold)
+    print(json.dumps(decision))
 
 if __name__=='__main__':
     try:main()

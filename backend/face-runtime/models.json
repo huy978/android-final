@@ -1,7 +1,8 @@
 {
   "repository": "https://github.com/opencv/opencv_zoo",
   "commit": "48b10fa505aeb51fbd127fc60a5c660040e823b7",
-  "cosineThreshold": 0.363,
+  "cosineThreshold": 0.55,
+  "decisionPolicyVersion": "sface-cosine-055-v2",
   "models": [
     {
       "file": "face_detection_yunet_2023mar.onnx",

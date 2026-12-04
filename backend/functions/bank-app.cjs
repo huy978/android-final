@@ -12,7 +12,7 @@ module.exports = function createBankApp({ db, auth, PROJECT, IS_DEMO = false,
 const exports = {};
 const SANDBOX_ENABLED = IS_DEMO || HOSTED_SANDBOX;
 const MAX_MONEY = 9_000_000_000_000_000;
-const HIGH_VALUE = 20_000_000;
+const HIGH_VALUE = 10_000_000;
 const REGION = 'us-central1';
 
 function error(code, message) { throw new HttpsError(code, message); }
@@ -35,7 +35,7 @@ function amountValue(value, allowStepup = false) {
   if (!Number.isSafeInteger(value) || value <= 0 || value > MAX_MONEY) {
     error('invalid-argument', 'Số tiền phải là số nguyên VND dương.');
   }
-  if (value >= HIGH_VALUE && !allowStepup) error('failed-precondition', 'Từ 20 triệu VND cần phiên xác minh bổ sung riêng và TOTP trong môi trường thử.');
+  if (value >= HIGH_VALUE && !allowStepup) error('failed-precondition', 'Từ 10 triệu VND cần phiên xác minh bổ sung riêng và TOTP trong môi trường thử.');
   return value;
 }
 function demoOnly() {
@@ -122,6 +122,15 @@ function savingsRate(data) {
 }
 const otp = require('./totp.cjs')({ db, auth, IS_DEMO, HOSTED_SANDBOX, hostedAuthKey, wrap, error, actor, demoOnly, activeUser, readUser, fingerprint });
 Object.assign(exports, otp.endpoints);
+const utilities = require('./utility-catalog.cjs').createCatalog({ db, error });
+exports.lookupUtility = wrap(async request => {
+  const uid = actor(request); demoOnly();
+  const user = await readUser(uid);
+  if (user.role !== 'CUSTOMER') error('permission-denied', 'Tra cứu tiện ích dành cho khách hàng.');
+  // Existing customer databases receive only missing sample records; balances/history are untouched.
+  await utilities.ensure(uid, user);
+  return utilities.lookup(uid, request.data?.type, request.data?.target);
+});
 const kyc=require('./kyc.cjs')({db,PROJECT,IS_DEMO,imageStore,wrap,error,actor,identifier,demoOnly,readUser,activeUser,requireOfficer,allowProfile,publicProfile,fingerprint});
 Object.assign(exports,kyc.endpoints);
 const stepup=require('./stepup.cjs')({db,wrap,error,actor,demoOnly,readUser,validCustomer,validateAccount,
@@ -130,7 +139,7 @@ const stepup=require('./stepup.cjs')({db,wrap,error,actor,demoOnly,readUser,vali
   faceClient:require('./local-face-client.cjs').createClient(),readKycImage:kyc.readImage});
 Object.assign(exports,stepup.endpoints);
 Object.assign(exports, require('./payments.cjs')({ db, wrap, error, actor, demoOnly, identifier, requiredText,
-  amountValue, validCustomer, validateAccount, checkedBalance, availableBalance, fingerprint, otp, OTP_KEY, stepup }));
+  amountValue, validCustomer, validateAccount, checkedBalance, availableBalance, fingerprint, otp, OTP_KEY, stepup, utilities }));
 Object.assign(exports,require('./interbank.cjs')({db,wrap,error,actor,demoOnly,identifier,requiredText,amountValue,
   validCustomer,validateAccount,checkedBalance,availableBalance,fingerprint,otp,OTP_KEY,stepup}));
 Object.assign(exports, require('./didit.cjs')({ db, wrap, error, actor, demoOnly, activeUser, readUser, ...(providers.didit ? {clientFactory:providers.didit} : {}) }));
@@ -286,6 +295,7 @@ exports.createCustomer = wrap(async request => {
     });
   }
   const profile = await db.doc('users/' + customerId).get();
+  await utilities.ensure(customerId, profile.data());
   const accounts = await db.collection('accounts').where('ownerId', '==', customerId).get();
   return { customer: publicProfile(customerId, profile.data()), accounts: accounts.docs.map(doc => publicAccount(doc.id, doc.data())).sort((a, b) => a.number.localeCompare(b.number)) };
 });

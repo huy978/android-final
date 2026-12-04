@@ -26,7 +26,7 @@ module.exports=function interbank({db,wrap,error,actor,demoOnly,identifier,requi
     recipientName:c.recipientName,description:c.binding.description,...(c.stepUpId?{stepUpVerified:true,stepUpEnvironment:'sandbox',verificationLevel:c.verificationLevel,faceCompared:c.faceCompared===true,identityVerified:false}:{})});
   const beginInterbank=wrap(async request=>{
     const uid=actor(request);demoOnly();const b=normalize(request.data),recipient=gatewayFactory.beneficiary(b.target);
-    const id='ib_'+fingerprint([uid,b.requestId]),ref=db.doc('challenges/'+id),stepUpId=b.amount>=20000000?request.data?.stepUpId:null;
+    const id='ib_'+fingerprint([uid,b.requestId]),ref=db.doc('challenges/'+id),stepUpId=b.amount>=10000000?request.data?.stepUpId:null;
     const payload=fingerprint({...b,...(stepUpId?{stepUpId}:{})});
     return db.runTransaction(async tx=>{
       const [u,a,f,old]=await Promise.all([tx.get(db.doc('users/'+uid)),tx.get(db.doc('accounts/'+b.sourceId)),tx.get(otp.factorRef(uid)),tx.get(ref)]);
@@ -39,7 +39,7 @@ module.exports=function interbank({db,wrap,error,actor,demoOnly,identifier,requi
       }
       if(otp.prepareTransfer(uid,u.data(),f.data())!=='TOTP')error('failed-precondition','Bật ứng dụng xác thực trước khi chuyển qua cổng Mock.');
       checkedBalance(availableBalance(a.data()),-b.amount);
-      const proof=b.amount>=20000000?await stepup.reserve(tx,{uid,id:stepUpId,binding:b,user:u.data(),source:a.data(),factor:f.data(),challengeId:id}):null;
+      const proof=b.amount>=10000000?await stepup.reserve(tx,{uid,id:stepUpId,binding:b,user:u.data(),source:a.data(),factor:f.data(),challengeId:id}):null;
       if(proof?.previous)return challengeView(proof.previous.data());
       const c={id,ownerId:uid,kind:'INTERBANK',payload,binding:{...b,sourceNumber:a.data().number},recipientName:recipient.recipientName,
         status:'PENDING',attempts:0,otpMethod:'TOTP',factorRevision:f.data().revision,createdAt:Date.now(),
@@ -98,7 +98,7 @@ module.exports=function interbank({db,wrap,error,actor,demoOnly,identifier,requi
       validateAccount(a.data(),uid);if(a.data().number!==b.sourceNumber)error('failed-precondition','Tài khoản nguồn đã thay đổi.');
       checkedBalance(availableBalance(a.data()),-b.amount);
       const recipient=gatewayFactory.beneficiary(b.target);
-      const proof=b.amount>=20000000?await stepup.check(tx,{uid,id:c.stepUpId,binding:b,user:u.data(),source:a.data(),factor:f.data(),challengeId:id}):null;
+      const proof=b.amount>=10000000?await stepup.check(tx,{uid,id:c.stepUpId,binding:b,user:u.data(),source:a.data(),factor:f.data(),challengeId:id}):null;
       const validation=otp.transferCheck(uid,u.data(),f.data(),c,code,Date.now());
       if(validation.failure){
         if(validation.factorUpdate)tx.update(f.ref,validation.factorUpdate);
